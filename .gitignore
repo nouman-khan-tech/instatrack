@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local SQLite database & backups (never commit user data)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/backups/
+!data/.gitkeep
+
+# Secrets & environment variables (never commit credentials)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

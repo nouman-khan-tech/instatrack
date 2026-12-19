@@ -1,0 +1,110 @@
+"""SQLite database connection, initialization, and health helpers.
+
+Designed with clean boundaries so migrating to PostgreSQL later only requires
+swapping the connection/placeholder adapter while reusing the same schema semantics.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from src.config import EXPECTED_TABLES, SCHEMA_PATH, get_settings
+
+
+def utc_now_iso() -> str:
+    """Return the current UTC timestamp in ISO-8601 format (seconds precision)."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def get_db_path(db_path: Path | None = None) -> Path:
+    """Resolve the active SQLite database path and ensure its parent exists."""
+    resolved = db_path if db_path is not None else get_settings().db_path
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def connect(db_path: Path | None = None) -> sqlite3.Connection:
+    """Create a configured SQLite connection with foreign keys and Row access."""
+    resolved = get_db_path(db_path)
+    conn = sqlite3.connect(str(resolved), timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
+    return conn
+
+
+@contextmanager
+def db_session(db_path: Path | None = None) -> Generator[sqlite3.Connection, None, None]:
+    """Yield a transactional SQLite connection that commits cleanly or rolls back."""
+    conn = connect(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db(db_path: Path | None = None, schema_path: Path = SCHEMA_PATH) -> Path:
+    """Initialize the database schema idempotently and return the database path."""
+    if not schema_path.exists():
+        raise FileNotFoundError(f"Schema file not found: {schema_path}")
+
+    resolved = get_db_path(db_path)
+    schema_sql = schema_path.read_text(encoding="utf-8")
+
+    with db_session(resolved) as conn:
+        conn.executescript(schema_sql)
+
+    return resolved
+
+
+def list_tables(db_path: Path | None = None) -> list[str]:
+    """List user tables currently present in the SQLite database."""
+    with db_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+            ORDER BY name
+            """
+        ).fetchall()
+    return [str(row["name"]) for row in rows]
+
+
+def get_health_summary(db_path: Path | None = None) -> dict[str, Any]:
+    """Return database health diagnostics and row counts across expected tables."""
+    resolved = init_db(db_path)
+    existing_tables = set(list_tables(resolved))
+    missing_tables = [t for t in EXPECTED_TABLES if t not in existing_tables]
+
+    table_counts: dict[str, int] = {}
+    with db_session(resolved) as conn:
+        for table in EXPECTED_TABLES:
+            if table in existing_tables:
+                # Table names come strictly from the EXPECTED_TABLES allowlist.
+                row = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table}").fetchone()
+                table_counts[table] = int(row["cnt"]) if row is not None else 0
+            else:
+                table_counts[table] = 0
+
+    return {
+        "ok": len(missing_tables) == 0,
+        "backend": "sqlite",
+        "db_path": str(resolved),
+        "db_size_bytes": resolved.stat().st_size if resolved.exists() else 0,
+        "tables_expected": len(EXPECTED_TABLES),
+        "tables_present": len(EXPECTED_TABLES) - len(missing_tables),
+        "missing_tables": missing_tables,
+        "table_counts": table_counts,
+        "checked_at": utc_now_iso(),
+    }
