@@ -12,8 +12,8 @@ Behavior:
 
 from __future__ import annotations
 
-import re
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -27,8 +27,12 @@ from src.db import repositories as repo
 from src.db.database import get_health_summary, init_db, utc_now_iso
 from src.services.ingestion import ingest_snapshot, recompute_all_diffs_for_account
 from src.services.live_monitor import daily_monitors, observe
+from src.services.notifications import (
+    build_summary_message,
+    load_notification_config,
+    send_notification,
+)
 from src.utils.validators import parse_instagram_input
-from src.services.notifications import build_summary_message, load_notification_config, send_notification
 
 INBOX_DIR = ROOT / "data" / "inbox"
 FILENAME_RE = re.compile(r"^(?P<user>[a-zA-Z0-9._]{1,30})_(?P<date>\d{4}-\d{2}-\d{2})\.(?P<ext>csv|json)$")
@@ -40,6 +44,7 @@ def run_scheduled_check() -> int:
     ingested_count = 0
     new_changes = 0
     live_failures = 0
+    failed_users: set[str] = set()
 
     monitors = {m["username"]: m for m in daily_monitors()}
     # Actions has its own database. Repository variables can bootstrap its monitors.
@@ -54,6 +59,7 @@ def run_scheduled_check() -> int:
             new_changes += changes
         except Exception as exc:
             live_failures += 1
+            failed_users.add(monitor["username"])
             repo.log_event(status="error", message=f"Live check failed ({type(exc).__name__}).")
             print(f"Live check failed for @{monitor['username']} ({type(exc).__name__}).")
 
@@ -86,7 +92,8 @@ def run_scheduled_check() -> int:
     replayed_new = 0
     for acct in active_accounts:
         replayed_new += recompute_all_diffs_for_account(int(acct["id"]))
-        repo.touch_account_last_checked(int(acct["id"]))
+        if acct["username"] not in failed_users:
+            repo.touch_account_last_checked(int(acct["id"]))
 
     repo.log_event(
         status="warning" if live_failures else "success",

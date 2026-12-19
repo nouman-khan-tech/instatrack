@@ -8,7 +8,6 @@ import pandas as pd
 import streamlit as st
 
 from src.collectors.csv_json import ManualFileCollector
-from src.ui.live_panel import live_panel
 from src.config import ACCOUNT_STATUSES, SOURCE_BADGE_COLORS, SOURCE_LABELS
 from src.db import repositories as repo
 from src.services.ingestion import (
@@ -16,6 +15,7 @@ from src.services.ingestion import (
     recompute_all_diffs_for_account,
     seed_demo_data,
 )
+from src.ui.live_panel import live_panel
 
 live_panel("accounts")
 st.caption(

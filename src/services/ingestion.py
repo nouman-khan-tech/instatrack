@@ -9,7 +9,7 @@ from pathlib import Path
 from src.collectors.base import SnapshotPayload
 from src.collectors.demo import DemoSimulationCollector
 from src.db import repositories as repo
-from src.db.database import init_db, utc_now_iso
+from src.db.database import atomic_write, init_db, utc_now_iso
 from src.services.diff_engine import compute_snapshot_diff
 
 
@@ -43,6 +43,26 @@ def ingest_snapshot(
     detected_at: str | None = None,
     db_path: Path | None = None,
 ) -> IngestionResult:
+    """Save a snapshot and its reconciled changes atomically."""
+    init_db(db_path)
+    try:
+        with atomic_write(db_path):
+            return _ingest_snapshot(payload, auto_create_account=auto_create_account,
+                                    display_name=display_name, detected_at=detected_at, db_path=db_path)
+    except Exception as exc:
+        repo.log_event(status="error", message=f"Snapshot import failed ({type(exc).__name__}).",
+                       source_type=payload.source_type, db_path=db_path)
+        raise
+
+
+def _ingest_snapshot(
+    payload: SnapshotPayload,
+    *,
+    auto_create_account: bool = True,
+    display_name: str | None = None,
+    detected_at: str | None = None,
+    db_path: Path | None = None,
+) -> IngestionResult:
     """Persist a ``SnapshotPayload``, diff against the previous snapshot, and log the run.
 
     Re-ingesting the same ``(account, snapshot_date)`` updates the canonical snapshot
@@ -51,6 +71,10 @@ def ingest_snapshot(
     """
     init_db(db_path)
     run_ts = detected_at or utc_now_iso()
+    if payload.metadata.get("followers_rejected") or payload.metadata.get("following_rejected"):
+        raise ValueError("Snapshot contains invalid usernames. Correct the import before saving.")
+    if payload.metadata.get("complete_relationships") is False:
+        raise ValueError("Import must include both complete follower and following lists.")
 
     account = repo.get_account_by_username(payload.account_username, db_path=db_path)
     if account is None:
@@ -70,6 +94,10 @@ def ingest_snapshot(
         )
 
     account_id = int(account["id"])
+    existing = repo.list_snapshots(account_id=account_id, db_path=db_path)
+    if any((s["source_type"] == "demo_simulation") != (payload.source_type == "demo_simulation")
+           for s in existing):
+        raise ValueError("Demo and real snapshots must use separate accounts.")
 
     try:
         # Save normalized member sets and snapshot header.
@@ -168,6 +196,7 @@ def ingest_snapshot(
             account_id=account_id,
             run_time=run_ts,
             db_path=db_path,
+            source_type=payload.source_type,
         )
 
         dupes_removed = (
@@ -222,6 +251,16 @@ def recompute_all_diffs_for_account(
     db_path: Path | None = None,
     detected_at: str | None = None,
 ) -> int:
+    init_db(db_path)
+    with atomic_write(db_path):
+        return _recompute_all_diffs_for_account(account_id, db_path, detected_at)
+
+
+def _recompute_all_diffs_for_account(
+    account_id: int,
+    db_path: Path | None,
+    detected_at: str | None,
+) -> int:
     """Reconcile events with consecutive snapshots, including backdated corrections."""
     snapshots = repo.list_snapshots(account_id=account_id, ascending=True, db_path=db_path)
     run_ts = detected_at or utc_now_iso()
@@ -229,6 +268,8 @@ def recompute_all_diffs_for_account(
     for idx in range(1, len(snapshots)):
         prev_snap = snapshots[idx - 1]
         curr_snap = snapshots[idx]
+        if (prev_snap["source_type"] == "demo_simulation") != (curr_snap["source_type"] == "demo_simulation"):
+            continue
         prev_date = str(prev_snap["snapshot_date"])
         curr_date = str(curr_snap["snapshot_date"])
 

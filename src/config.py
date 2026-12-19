@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -31,7 +32,8 @@ SOURCE_LABELS: dict[str, str] = {
     "demo_simulation": "Demo / illustrative data",
 }
 
-SOURCE_BADGE_COLORS: dict[str, str] = {
+BadgeColor = Literal["red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"]
+SOURCE_BADGE_COLORS: dict[str, BadgeColor] = {
     "live_public": "blue",
     "third_party_api": "violet",
     "manual_csv": "blue",
@@ -62,6 +64,8 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "changes",
     "monitoring_logs",
     "notifications",
+    "profile_observations",
+    "live_monitors",
 )
 
 
@@ -71,23 +75,22 @@ class AppSettings:
 
     app_name: str = "InstaTrack"
     app_tagline: str = "Instagram public account monitoring"
-    database_url: str = os.getenv("INSTA_DATABASE_URL", "")
-    db_path: Path = Path(os.getenv("INSTA_DB_PATH", str(DEFAULT_DB_PATH)))
-    default_source_type: str = os.getenv("INSTA_DEFAULT_SOURCE", "demo_simulation")
-    enable_demo_mode: bool = os.getenv("INSTA_DEMO_MODE", "true").lower() in {
-        "1",
-        "true",
-        "yes",
-    }
+    database_url: str = field(default_factory=lambda: os.getenv("INSTA_DATABASE_URL", ""))
+    db_path: Path = field(default_factory=lambda: Path(os.getenv("INSTA_DB_PATH", str(DEFAULT_DB_PATH))))
+    default_source_type: str = field(default_factory=lambda: os.getenv("INSTA_DEFAULT_SOURCE", "demo_simulation"))
+    enable_demo_mode: bool = field(default_factory=lambda: os.getenv("INSTA_DEMO_MODE", "true").lower() in {
+        "1", "true", "yes",
+    })
 
     @property
     def db_backend(self) -> str:
         """Report the active database engine for transparent diagnostics."""
-        if self.database_url.startswith(("postgres://", "postgresql://")):
-            return "postgresql"
         return "sqlite"
 
 
 def get_settings() -> AppSettings:
     """Return runtime settings from the current environment."""
-    return AppSettings()
+    settings = AppSettings()
+    if settings.database_url:
+        raise ValueError("INSTA_DATABASE_URL is unsupported. Configure INSTA_DB_PATH for SQLite.")
+    return settings

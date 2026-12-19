@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from src.db import repositories as repo
-from src.utils.tables import default_date_bounds, format_changes_dataframe
+from src.utils.tables import changes_csv, default_date_bounds, format_changes_dataframe
 
 accounts = repo.list_accounts()
 
@@ -93,7 +93,7 @@ with st.container(border=True):
         st.subheader("Gained relationships", icon=":material/person_add:")
         st.download_button(
             "Export CSV",
-            data=df.to_csv(index=False).encode("utf-8"),
+            data=changes_csv(rows),
             file_name="instatrack_new_followers_following.csv",
             mime="text/csv",
             icon=":material/upload_file:",

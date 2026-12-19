@@ -1,93 +1,87 @@
-# InstaTrack — Instagram Public Account Monitoring
+# InstaTrack
 
-A zero-budget, compliance-first web application built with **Python 3.12**, **Streamlit**, **SQLite** (PostgreSQL-ready schema), **Pandas**, and **Plotly**.
+Streamlit dashboard for monitoring public Instagram profile observations and comparing complete follower/following snapshots. Includes seven pages, CSV/JSON imports, Plotly charts, exports, alerts and scheduled checks.
 
-## Compliance & Technical Reality
+## Architecture
 
-Instagram's official APIs do **not** expose complete follower/following username lists for arbitrary public accounts. InstaTrack supports public-page observations and optional third-party providers:
-
-## Live public monitoring
-
-1. Install dependencies and launch the app using the local commands below.
-2. Open **Live public profile** on Dashboard or Monitored Accounts. Enter a profile URL or handle and select a source.
-3. Select **Fetch Live Data & Snapshot**. Public metrics are saved even when complete relationship lists are unavailable. Use the manual CSV/JSON fallback for username changes.
-4. Optionally enable daily checks. Run `python scripts/scheduled_check.py` daily on the same machine and database.
-
-Copy `.env.example` for variable names. Set environment variables or put equivalent keys in `.streamlit/secrets.toml` or Streamlit Cloud Secrets. The app does not automatically load a `.env` file.
-
-- `APIFY_TOKEN` enables the [Pomlabs profile actor](https://apify.com/pomlabs/instagram-profile-scraper). List requests can incur substantial per-result costs.
-- `RAPIDAPI_KEY` and `RAPIDAPI_HOST=ig-user-api.p.rapidapi.com` enable the [IG User API](https://rapidapi.com/nikitusllp/api/ig-user-api). Other RapidAPI hosts have different interfaces and are not supported.
-- Public-page access may be blocked or omit data. OG counts may be rounded. Private or unverifiable profiles are rejected. No Instagram credentials, cookies or session files are used. Instaloader session access is deliberately unsupported.
-- Relationship snapshots require both complete lists and matching exact counts. Partial, capped or rate-limited results never generate unfollow events. Engagement and frequency are estimates from available recent posts.
-
-For GitHub Actions, set provider credentials in repository **Actions secrets** and set `INSTA_LIVE_ACCOUNTS` to comma-separated handles in **Actions variables**. Optionally set `INSTA_LIVE_PROVIDER` to `apify` or `rapidapi` and `INSTA_LIVE_LISTS=true` to request lists. The default provider is `public_page`. Actions uses its own cached database, independent of the local app.
-
-Provider responses, pricing and availability can change. Use only data you are permitted to collect and review Instagram and provider terms.
-
-The existing import and demo paths remain available:
-
-- **No login-wall scraping**, private/undocumented endpoints, proxy rotation, or password/session storage.
-- **No fabricated automatic retrieval** for arbitrary public profiles.
-- **Pluggable Collector Interface** supporting:
-  1. Manual **CSV / JSON snapshot imports** (including Meta "Download Your Information" JSON exports).
-  2. **Authorized API / Meta business export adapter** (placeholder ready for supported APIs).
-  3. **Demo / simulation generator** clearly labeled as illustrative data.
-- **Honest timestamp tracking** separating `snapshot_date`, `detected_at`, and optional `actual_event_time`.
-
-## Local Setup & Run Instructions
-
-```powershell
-# 1. Create and activate a Python 3.12 virtual environment
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-
-# 2. Install dependencies
-python -m pip install -r requirements-dev.txt
-
-# 3. Run automated unit & integration tests
-python -m pytest -q
-
-# 4. Launch the Streamlit web app
-streamlit run streamlit_app.py
+```mermaid
+flowchart LR
+    P[Public page / optional API / CSV] --> C[Collectors]
+    C --> S[Observation and snapshot services]
+    S --> D[(SQLite)]
+    D --> E[Change engine and notifications]
+    D --> U[Streamlit pages]
+    A[Daily CLI / GitHub Actions] --> C
 ```
 
-The SQLite database is auto-created at `data/instatrack.db` and excluded from Git.
+SQLite is the supported runtime database. The schema is designed for a future PostgreSQL migration. A PostgreSQL driver and repository adapter are not implemented.
 
-## Optional Alerts Configuration (Email / Telegram)
+## Local setup
 
-Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` (gitignored) or configure environment variables / Streamlit Community Cloud Secrets:
+Python 3.12 is used for testing.
 
-- `INSTA_SMTP_HOST`, `INSTA_SMTP_PORT`, `INSTA_SMTP_USER`, `INSTA_SMTP_PASSWORD`, `INSTA_EMAIL_FROM`, `INSTA_EMAIL_TO`
-- `INSTA_TELEGRAM_BOT_TOKEN`, `INSTA_TELEGRAM_CHAT_ID`
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python scripts/smoke_demo.py
+python -m streamlit run streamlit_app.py
+```
 
-When credentials are not configured, alerts automatically run in safe **dry-run mode**.
-Use `.env.example` as a template for shell environment variables. The app reads environment variables and Streamlit secrets directly. It does not automatically load a `.env` file. Repeated identical alerts are suppressed per channel and account.
+The database defaults to `data/instatrack.db`. Set `INSTA_DB_PATH` to change its location. Local databases, credentials and virtual environments are excluded from Git.
 
-## Scheduled Checks (GitHub Actions Free Tier)
+## Live monitoring
 
-`.github/workflows/scheduled_check.yml` runs tests and `scripts/scheduled_check.py` daily at `06:00 UTC` (and supports manual `workflow_dispatch`). The runner processes CSV/JSON files in `data/inbox/<username>_<YYYY-MM-DD>.(csv|json)` and checks stored diffs. It cannot retrieve new Instagram data by itself.
+Open **Live public profile** on Dashboard or Monitored Accounts, enter a handle or profile URL, and select a source. Fetch the profile and optionally enable daily checks. Profile observations are stored separately from complete relationship snapshots.
 
-GitHub Actions restores and saves the SQLite database using the Actions cache. Cache eviction can reset history, and caches may be accessible to pull requests. Use only non-sensitive data in this workflow and keep an independent backup. Local and Actions databases are separate. GitHub usage and cache quotas apply.
+- The public page can be blocked or change structure. Private, restricted and unverifiable profiles are rejected.
+- Optional Apify access uses the Pomlabs profile actor with `APIFY_TOKEN`.
+- Optional RapidAPI access uses IG User API with `RAPIDAPI_KEY` and `RAPIDAPI_HOST=ig-user-api.p.rapidapi.com`.
+- API calls can incur charges. Relationship snapshots require complete lists with exact matching counts. Capped or blocked results do not produce unfollow events.
+- Instagram's official APIs do not expose complete follower/following username lists for arbitrary public accounts. No Instagram passwords, cookies or login sessions are used. Review platform and provider terms before collecting data.
 
-Run the same check locally with `python scripts/scheduled_check.py`. Repeated imports do not send alerts unless new changes are recorded.
-Enable Actions in the repository, then use **Actions → InstaTrack Scheduled Check → Run workflow** for a manual run. Configure optional credentials under **Settings → Secrets and variables → Actions**. Successful checks update account check times and monitoring logs. Failed runs log an error when the database is available.
+Set environment variables or copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`. The `.env.example` file documents shell variables and is not loaded automatically.
 
-## Streamlit Community Cloud Deployment
+## Import and export
 
-1. Open https://share.streamlit.io and sign in with GitHub.
-2. Select your repository and branch, with main file `streamlit_app.py`.
-3. Optionally paste secrets from `.streamlit/secrets.toml.example` under **Advanced settings -> Secrets**.
-4. Deploy. Streamlit Cloud uses an ephemeral filesystem. Download SQLite/JSON backups from **Settings**. Persistent hosted storage would require a database integration beyond the current SQLite implementation.
+Use **Settings** or the live panel's manual fallback to import a complete CSV/JSON snapshot. Templates are in `sample_data/`. Wide CSV requires both `followers` and `following` columns. Long CSV requires `list_type,username` and entries for both relations. Use JSON with both arrays when a relation is empty. Keep demo and real accounts separate.
 
-## 10-Part Build Checklist
+Activity, gained and lost pages export filtered CSV with canonical provenance and timestamps. Settings provides a consistent SQLite backup and a full JSON export. Deletion requires confirmation and is permanent.
 
-- [x] **Part 1:** Scaffold, dark theme, SQLite schema, DB bootstrap, multipage shell
-- [x] **Part 2:** URL/username validators & full DB repository CRUD layer
-- [x] **Part 3:** Pluggable Collector Interface (CSV/JSON, authorized adapter, demo generator)
-- [x] **Part 4:** Idempotent change detection engine & snapshot ingestion service
-- [x] **Part 5:** Monitored Accounts page
-- [x] **Part 6:** Dashboard KPIs, Plotly charts & recent activity
-- [x] **Part 7:** New/Lost followers & following tables with CSV export
-- [x] **Part 8:** Activity History timeline & search
-- [x] **Part 9:** Email/Telegram notifications with dry-run mode
-- [x] **Part 10:** Settings, backup/delete, GitHub Actions scheduler, tests & cloud polish
+## Scheduled checks
+
+```powershell
+python scripts/scheduled_check.py
+```
+
+The GitHub Actions workflow runs daily at 06:00 UTC and supports manual dispatch. Set `INSTA_LIVE_ACCOUNTS` to comma-separated handles in repository Actions variables. Optionally set `INSTA_LIVE_PROVIDER` to `apify` or `rapidapi` and `INSTA_LIVE_LISTS=true`. The default is `public_page`. Store API and alert credentials in Actions secrets.
+
+Actions uses a separate SQLite database restored from the Actions cache. Cache eviction can reset history and pull requests may access caches. Use only non-sensitive data and keep independent backups. Missing alert credentials produce dry-run records. Scheduled workflows run on the default branch and may be delayed.
+
+## Streamlit Community Cloud
+
+1. Push the repository to GitHub and open [Streamlit Community Cloud](https://share.streamlit.io).
+2. Select the repository, branch and `streamlit_app.py`.
+3. In **Advanced settings**, choose Python 3.12 and paste the desired TOML secrets. Set `INSTA_REQUIRE_AUTH = "true"` and a strong `INSTA_APP_PASSWORD` for the shared access gate. See the [Streamlit deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy).
+4. Deploy. Keep the app private where possible. The shared password gate is intended for a trusted single group and has no individual accounts or rate limiting.
+
+Cloud filesystems are ephemeral. Download backups regularly. The app and Actions do not share storage. Durable multi-user deployment requires a persistent database and stronger identity controls.
+
+## Screenshots
+
+![Dashboard with illustrative demo data](docs/screenshots/dashboard-demo.png)
+
+## Verification
+
+```powershell
+python -m ruff check --isolated --select F,E9,I .
+python -m pytest -q
+python scripts/smoke_demo.py
+```
+
+CI runs lint and tests on pushes and pull requests. Live provider responses require your own credentials and are covered by mocked tests.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

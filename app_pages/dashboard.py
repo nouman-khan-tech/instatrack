@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pandas as pd
 import streamlit as st
 
@@ -83,7 +85,7 @@ with toolbar_right:
     with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="right"):
         if latest_source:
             st.badge(
-                f"Source: {SOURCE_LABELS.get(latest_source, latest_source)}",
+                f"Latest source: {SOURCE_LABELS.get(latest_source, latest_source)}",
                 color=SOURCE_BADGE_COLORS.get(latest_source, "gray"),
                 icon=":material/science:" if latest_source == "demo_simulation" else ":material/verified_user:",
             )
@@ -99,9 +101,30 @@ if latest_source == "demo_simulation":
     )
 
 # Load snapshot history & aggregate daily counts cleanly.
-snapshots = repo.list_snapshots(account_id=selected_account_id, ascending=True)
-changes = repo.list_changes(account_id=selected_account_id, limit=500)
-change_counts = repo.get_change_counts(account_id=selected_account_id)
+all_snapshots = repo.list_snapshots(account_id=selected_account_id, ascending=True)
+available_sources = sorted({s["source_type"] for s in all_snapshots})
+real_sources = [s for s in available_sources if s != "demo_simulation"]
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    selected_sources = st.multiselect(
+        "Snapshot sources", available_sources, default=real_sources or available_sources,
+        format_func=lambda s: SOURCE_LABELS.get(s, s), key="dashboard_sources",
+    )
+    dates = st.date_input("Snapshot date range", value=(date.today() - timedelta(days=90), date.today()),
+                          key="dashboard_dates")
+start = dates[0].isoformat() if isinstance(dates, (tuple, list)) and dates else None
+end = dates[1].isoformat() if isinstance(dates, (tuple, list)) and len(dates) > 1 else None
+snapshots = [s for s in all_snapshots if s["source_type"] in selected_sources
+             and (not start or s["snapshot_date"] >= start) and (not end or s["snapshot_date"] <= end)]
+st.caption("Relationship charts use complete snapshots. Live profile observations are shown in the profile panel.")
+if "demo_simulation" in selected_sources and len(selected_sources) > 1:
+    st.warning("Illustrative and real sources are both selected. Totals include both.")
+changes = [c for c in repo.list_changes(account_id=selected_account_id, start_date=start,
+                                       end_date=end, limit=100000)
+           if c["source_type"] in selected_sources]
+change_counts = {kind: sum(c["change_type"] == kind for c in changes)
+                 for kind in ("new_follower", "lost_follower", "new_following", "unfollowed")}
+if len(changes) == 100000:
+    st.warning("Activity is limited to 100,000 events. Narrow the date range.")
 
 if snapshots:
     raw_snaps_df = pd.DataFrame(snapshots)
@@ -223,6 +246,21 @@ with chart_right:
                 width="stretch",
                 alt="Grouped bar chart showing daily net follower and net following changes",
             )
+
+if changes:
+    st.subheader("Accounts by net follower change")
+    ranks = pd.DataFrame(changes)
+    ranks = ranks[ranks["change_type"].isin(["new_follower", "lost_follower"])].copy()
+    if not ranks.empty:
+        ranks["net"] = ranks["change_type"].map({"new_follower": 1, "lost_follower": -1})
+        ranked = ranks.groupby("account_username")["net"].sum().sort_values(ascending=False)
+        top, bottom = st.columns(2)
+        top.caption("Highest net change")
+        top.dataframe(ranked.head(5).rename("Net followers"), width="stretch",
+                      alt="Accounts with the highest net follower change")
+        bottom.caption("Lowest net change")
+        bottom.dataframe(ranked.tail(5).sort_values().rename("Net followers"), width="stretch",
+                         alt="Accounts with the lowest net follower change")
 
 # Recent detected changes feed.
 with st.container(border=True):

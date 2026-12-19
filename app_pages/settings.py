@@ -8,10 +8,14 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.collectors import AuthorizedApiCollector, DemoSimulationCollector, ManualFileCollector
+from src.collectors import (
+    AuthorizedApiCollector,
+    DemoSimulationCollector,
+    ManualFileCollector,
+)
 from src.config import SOURCE_LABELS
 from src.db import repositories as repo
-from src.db.database import backup_bytes, get_db_path, get_health_summary
+from src.db.database import backup_bytes, export_bundle, get_db_path, get_health_summary
 from src.services.ingestion import ingest_snapshot, seed_demo_data
 from src.services.notifications import load_notification_config
 
@@ -159,16 +163,10 @@ with st.container(border=True):
             key="settings_backup_db_btn",
         )
     with b2:
-        export_bundle = {
-            "exported_at": health["checked_at"],
-            "accounts": repo.list_accounts(),
-            "snapshots": repo.list_snapshots(ascending=True),
-            "changes": repo.list_changes(limit=10000),
-            "monitoring_logs": repo.list_monitoring_logs(limit=500),
-        }
+        bundle = export_bundle()
         st.download_button(
             "Export JSON snapshot bundle",
-            data=json.dumps(export_bundle, indent=2).encode("utf-8"),
+            data=json.dumps(bundle, indent=2).encode("utf-8"),
             file_name=f"instatrack_export_{date.today().isoformat()}.json",
             mime="application/json",
             icon=":material/upload_file:",

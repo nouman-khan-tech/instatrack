@@ -17,6 +17,11 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/backups/
+data/inbox/
+*.sqlite
+*.sqlite3
+*.pem
+*.key
 !data/.gitkeep
 
 # Secrets & environment variables (never commit credentials)

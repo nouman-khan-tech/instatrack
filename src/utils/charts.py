@@ -46,7 +46,7 @@ def _apply_dark_layout(fig: Any, *, title: str = "", height: int = 320, yaxis_ti
 
 def build_trend_figure(snapshots_df: pd.DataFrame) -> Any:
     """Build follower & following historical trend lines from snapshot rows."""
-    if not PLOTLY_AVAILABLE:
+    if go is None:
         return None
 
     fig = go.Figure()
@@ -77,7 +77,7 @@ def build_trend_figure(snapshots_df: pd.DataFrame) -> Any:
 
 def build_net_change_figure(changes_df: pd.DataFrame) -> Any:
     """Build daily net follower & net following bar chart from change events."""
-    if not PLOTLY_AVAILABLE:
+    if go is None:
         return None
 
     grouped = (
@@ -119,7 +119,7 @@ def build_net_change_figure(changes_df: pd.DataFrame) -> Any:
 
 def build_activity_timeline_figure(changes_df: pd.DataFrame) -> Any:
     """Build stacked daily activity breakdown chart by change type."""
-    if not PLOTLY_AVAILABLE:
+    if go is None:
         return None
 
     grouped = (

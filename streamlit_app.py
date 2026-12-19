@@ -8,12 +8,14 @@ from src.config import SOURCE_BADGE_COLORS, SOURCE_LABELS, get_settings
 from src.db import repositories as repo
 from src.db.database import get_health_summary, init_db
 from src.services.live_monitor import latest_observation
+from src.ui.access import require_access
 
 st.set_page_config(
     page_icon=":material/monitoring:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
+require_access()
 
 
 @st.cache_resource
@@ -90,7 +92,7 @@ latest_db_source = repo.get_latest_source_type()
 if not latest_db_source:
     observation = latest_observation()
     latest_db_source = observation["source_type"] if observation else None
-active_source = latest_db_source or st.session_state.active_source_type
+active_source = latest_db_source or "No data yet"
 source_label = SOURCE_LABELS.get(active_source, active_source)
 source_color = SOURCE_BADGE_COLORS.get(active_source, "gray")
 

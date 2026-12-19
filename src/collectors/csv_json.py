@@ -228,7 +228,9 @@ class ManualFileCollector(BaseCollector):
             actual_event_times=event_times,
             notes=notes_override or f"Manual CSV import ({origin_label}, {csv_shape} format).",
             is_illustrative=False,
-            metadata={"origin": origin_label, "format": "csv", "csv_shape": csv_shape, "rows_read": rows_read},
+            metadata={"origin": origin_label, "format": "csv", "csv_shape": csv_shape, "rows_read": rows_read,
+                      "complete_relationships": (csv_shape == "long" and bool(followers) and bool(following)) or
+                      ("followers" in headers and "following" in headers)},
         )
 
     def _parse_json(
@@ -256,6 +258,9 @@ class ManualFileCollector(BaseCollector):
         if raw_following is None:
             raw_following = data.get("relationships_following", [])
 
+        if not isinstance(raw_followers, list) or not isinstance(raw_following, list):
+            raise ValueError("Follower and following values must be lists.")
+
         followers, f_times = _extract_meta_entries(raw_followers, "follower")
         following, g_times = _extract_meta_entries(raw_following, "following")
 
@@ -279,6 +284,8 @@ class ManualFileCollector(BaseCollector):
             metadata={
                 "origin": origin_label,
                 "format": "json",
+                "complete_relationships": any(isinstance(data.get(k), list) for k in ("followers", "relationships_followers"))
+                and any(isinstance(data.get(k), list) for k in ("following", "relationships_following")),
                 "event_times_found": len(merged_times),
             },
         )

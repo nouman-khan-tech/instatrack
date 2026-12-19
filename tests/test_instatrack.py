@@ -42,7 +42,7 @@ class InstaTrackTestSuite(unittest.TestCase):
     def test_schema_health_and_constraints(self) -> None:
         health = get_health_summary(self.db_path)
         self.assertTrue(health["ok"])
-        self.assertEqual(health["tables_present"], 7)
+        self.assertEqual(health["tables_present"], 9)
 
         conn = connect(self.db_path)
         try:

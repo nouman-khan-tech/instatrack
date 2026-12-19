@@ -53,3 +53,16 @@ def default_date_bounds(days: int = 30) -> tuple[date, date]:
     """Return default ``(start_date, end_date)`` window."""
     today = date.today()
     return today - timedelta(days=days), today
+
+
+def changes_csv(records: list[dict[str, Any]]) -> bytes:
+    """Export canonical fields with spreadsheet formula protection."""
+    columns = ("account_username", "change_type", "username", "previous_snapshot_date",
+               "current_snapshot_date", "detected_at", "actual_event_time", "source_type")
+    frame = pd.DataFrame(records, columns=columns).fillna("")
+    for col in columns:
+        frame[col] = frame[col].map(
+            lambda value: "'" + value if isinstance(value, str) and
+            value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")) else value
+        )
+    return frame.to_csv(index=False).encode("utf-8")

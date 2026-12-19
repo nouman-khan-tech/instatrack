@@ -9,6 +9,7 @@ from src.db import repositories as repo
 from src.utils.charts import PLOTLY_AVAILABLE, build_activity_timeline_figure
 from src.utils.tables import (
     CHANGE_EVENT_LABELS,
+    changes_csv,
     default_date_bounds,
     format_changes_dataframe,
 )
@@ -103,7 +104,7 @@ with st.container(border=True):
         st.subheader(f"Event log ({len(df):,})", icon=":material/history:")
         st.download_button(
             "Export filtered CSV",
-            data=df.to_csv(index=False).encode("utf-8"),
+            data=changes_csv(rows),
             file_name="instatrack_activity_history.csv",
             mime="text/csv",
             icon=":material/upload_file:",

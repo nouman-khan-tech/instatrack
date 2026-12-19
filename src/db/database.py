@@ -6,16 +6,20 @@ swapping the connection/placeholder adapter while reusing the same schema semant
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import tempfile
-import re
 from collections.abc import Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from src.config import EXPECTED_TABLES, SCHEMA_PATH, get_settings
+
+SCHEMA_VERSION = 2
+_transaction: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar("sqlite_transaction", default=None)
 
 
 def utc_now_iso() -> str:
@@ -56,9 +60,26 @@ def backup_bytes(db_path: Path | None = None) -> bytes:
         return target.read_bytes()
 
 
+def export_bundle(db_path: Path | None = None) -> dict[str, Any]:
+    """Export all application data from one consistent read transaction."""
+    tables = ("accounts", "snapshots", "followers", "following", "changes",
+              "monitoring_logs", "notifications", "profile_observations", "live_monitors")
+    init_db(db_path)
+    with db_session(db_path) as conn:
+        conn.execute("BEGIN")
+        return {"exported_at": utc_now_iso(), "schema_version": 1, **{
+            table: [dict(row) for row in conn.execute(f"SELECT * FROM {table}")]
+            for table in tables
+        }}
+
+
 @contextmanager
 def db_session(db_path: Path | None = None) -> Generator[sqlite3.Connection, None, None]:
     """Yield a transactional SQLite connection that commits cleanly or rolls back."""
+    active = _transaction.get()
+    if active and active[0] == get_db_path(db_path).resolve():
+        yield active[1]
+        return
     conn = connect(db_path)
     try:
         yield conn
@@ -70,18 +91,45 @@ def db_session(db_path: Path | None = None) -> Generator[sqlite3.Connection, Non
         conn.close()
 
 
+@contextmanager
+def atomic_write(db_path: Path | None = None) -> Generator[None, None, None]:
+    """Share one SQLite transaction across repository operations."""
+    path = get_db_path(db_path).resolve()
+    active = _transaction.get()
+    if active and active[0] == path:
+        yield
+        return
+    conn = connect(path)
+    token = _transaction.set((path, conn))
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _transaction.reset(token)
+        conn.close()
+
+
 def init_db(db_path: Path | None = None, schema_path: Path = SCHEMA_PATH) -> Path:
     """Initialize the database schema idempotently and return the database path."""
     if not schema_path.exists():
         raise FileNotFoundError(f"Schema file not found: {schema_path}")
 
     resolved = get_db_path(db_path)
+    active = _transaction.get()
+    if active and active[0] == resolved.resolve():
+        return resolved
     schema_sql = schema_path.read_text(encoding="utf-8")
 
     # Older databases restrict source_type with CHECK constraints. Rebuild only
     # those two tables, preserving rows and IDs. The schema recreates indexes.
     conn = connect(resolved)
     try:
+        if schema_path == SCHEMA_PATH and conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            return resolved
         conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
         for table in ("snapshots", "changes"):
@@ -111,6 +159,8 @@ def init_db(db_path: Path | None = None, schema_path: Path = SCHEMA_PATH) -> Pat
 
     with db_session(resolved) as conn:
         conn.executescript(schema_sql)
+        if schema_path == SCHEMA_PATH:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     return resolved
 

@@ -3,15 +3,20 @@ from __future__ import annotations
 
 from datetime import date
 
-import streamlit as st
 import pandas as pd
+import streamlit as st
 
 from src.collectors.csv_json import ManualFileCollector
 from src.collectors.live_instagram import LiveUnavailable, Profile
 from src.config import SOURCE_LABELS
 from src.services.ingestion import ingest_snapshot
 from src.services.live_monitor import (
-    daily_monitors, disable_daily, latest_observation, observe, observation_history, observed_accounts,
+    daily_monitors,
+    disable_daily,
+    latest_observation,
+    observation_history,
+    observe,
+    observed_accounts,
 )
 from src.utils.validators import parse_instagram_input
 
@@ -31,11 +36,13 @@ def live_panel(key: str) -> None:
                 username = parse_instagram_input(raw).username
                 st.session_state[f"{key}_result"] = username
                 st.session_state[f"{key}_saved"] = ""
-                profile, saved, _ = observe(username, provider, lists=lists and provider != "public_page", daily=daily)
+                with st.spinner("Fetching public profile data…"):
+                    _, saved, _ = observe(username, provider, lists=lists and provider != "public_page", daily=daily)
                 st.session_state[f"{key}_result"] = username
                 st.session_state[f"{key}_saved"] = username
                 if saved:
                     st.success("Complete relationship snapshot saved.")
+                    st.toast("Snapshot saved.")
                 else:
                     st.warning("Profile metrics saved. Complete username lists were unavailable or not requested.")
             except (ValueError, LiveUnavailable) as exc:

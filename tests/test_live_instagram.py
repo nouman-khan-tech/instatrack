@@ -7,7 +7,10 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from src.collectors.live_instagram import (
-    LiveUnavailable, fetch_api, fetch_public_profile, parse_public_html,
+    LiveUnavailable,
+    fetch_api,
+    fetch_public_profile,
+    parse_public_html,
 )
 from src.config import SCHEMA_PATH, SOURCE_LABELS
 from src.db.database import init_db

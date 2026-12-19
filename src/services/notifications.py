@@ -133,7 +133,7 @@ def build_summary_message(
         for row in changes[:limit]:
             lines.append(
                 f"- [{row['current_snapshot_date']}] @{row['account_username']} "
-                f"{row['change_type']}: @{row['username']}"
+                f"{row['change_type']}: @{row['username']} ({row['source_type']})"
             )
 
     return "\n".join(lines), len(changes)

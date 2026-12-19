@@ -8,7 +8,11 @@ from typing import Any
 
 from src.config import SOURCE_LABELS, SOURCE_TYPES
 from src.db.database import utc_now_iso
-from src.utils.validators import normalize_username_list, parse_instagram_input, validate_iso_date
+from src.utils.validators import (
+    normalize_username_list,
+    parse_instagram_input,
+    validate_iso_date,
+)
 
 
 @dataclass(frozen=True)

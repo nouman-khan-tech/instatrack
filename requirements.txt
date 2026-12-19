@@ -1,5 +1,5 @@
-# InstaTrack — zero-budget, free-tier dependencies (Python 3.12)
-streamlit>=1.68.0
-pandas>=2.2.0
-plotly>=5.24.0
-requests>=2.32.0
+# Tested with Python 3.12
+streamlit==1.68.0
+pandas==3.0.1
+plotly==7.2.0
+requests==2.34.2

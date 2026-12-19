@@ -400,12 +400,12 @@ def remove_stale_changes(
 ) -> int:
     """Remove events invalidated by a corrected or backdated snapshot."""
     keys = {
-        (r["change_type"], r["username"], r["previous_snapshot_date"], r["current_snapshot_date"])
+        (r["change_type"], r["username"], r["previous_snapshot_date"], r["current_snapshot_date"]): r
         for r in records
     }
     with db_session(db_path) as conn:
         rows = conn.execute(
-            """SELECT id, change_type, username, previous_snapshot_date, current_snapshot_date
+            """SELECT id, change_type, username, previous_snapshot_date, current_snapshot_date, source_type
                FROM changes WHERE account_id = ?""",
             (account_id,),
         ).fetchall()
@@ -415,6 +415,14 @@ def remove_stale_changes(
                 row["current_snapshot_date"]) not in keys
         ]
         conn.executemany("DELETE FROM changes WHERE id = ?", stale)
+        for row in rows:
+            key = (row["change_type"], row["username"], row["previous_snapshot_date"], row["current_snapshot_date"])
+            record = keys.get(key)
+            if record and record["source_type"] != row["source_type"]:
+                conn.execute(
+                    "UPDATE changes SET source_type=?, detected_at=?, actual_event_time=NULL WHERE id=?",
+                    (record["source_type"], record["detected_at"], row["id"]),
+                )
     return len(stale)
 
 
