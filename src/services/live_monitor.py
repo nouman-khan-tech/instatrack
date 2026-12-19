@@ -30,6 +30,7 @@ def _observe(raw: str, provider: str, lists: bool, daily: bool,
         profile, payload = fetch_public_profile(raw), None
     else:
         profile, payload = fetch_api(raw, provider, lists)
+    profile.provider = provider
     init_db(db_path)
     account = repo.get_account_by_username(profile.username, db_path)
     if account is None:

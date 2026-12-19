@@ -25,7 +25,7 @@ SOURCE_TYPES: tuple[str, ...] = (
 
 SOURCE_LABELS: dict[str, str] = {
     "live_public": "Instagram public page",
-    "third_party_api": "Third-party API",
+    "third_party_api": "API provider",
     "manual_csv": "Manual CSV import",
     "manual_json": "Manual JSON import",
     "authorized_export": "Authorized API / Meta export",

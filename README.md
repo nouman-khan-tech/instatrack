@@ -35,6 +35,26 @@ The database defaults to `data/instatrack.db`. Set `INSTA_DB_PATH` to change its
 
 Open **Live public profile** on Dashboard or Monitored Accounts, enter a handle or profile URL, and select a source. Fetch the profile and optionally enable daily checks. Profile observations are stored separately from complete relationship snapshots.
 
+### Set up live access on Streamlit Cloud
+
+Anonymous Instagram pages often redirect to login (HTTP 302), including for public profiles. A URL alone cannot reliably retrieve data. For the existing Apify integration, create an account at [Apify](https://console.apify.com/), obtain an API token from **Settings → Integrations**, and add the following to **Streamlit app → Settings → Secrets**. API usage may cost money.
+
+```toml
+APIFY_TOKEN = "your_actual_apify_token"
+```
+
+Save the secrets, reboot the app if needed, choose **Apify API**, enter the profile URL and click **Fetch Live Data & Snapshot**. Never paste Instagram passwords or cookies. The app saves metrics even when complete relationship lists are unavailable. Enable the list option only if needed and review provider charges.
+
+Alternatively, **Meta Business Discovery** requires an authorized Instagram Business/Creator account linked to a Facebook Page, a Meta app and a valid Facebook Login access token with the required permissions. Obtain the linked Instagram user ID using the [Meta API setup guide](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api). Add these secrets instead:
+
+```toml
+META_ACCESS_TOKEN = "your_facebook_access_token"
+META_IG_USER_ID = "your_linked_instagram_user_id"
+META_GRAPH_VERSION = "v27.0"
+```
+
+Meta discovery only covers eligible Business/Creator profiles and does not provide follower username lists. Tokens can expire and app review may be required. The app cannot verify credentials until a fetch is attempted.
+
 - The public page can be blocked or change structure. Private, restricted and unverifiable profiles are rejected.
 - Optional Apify access uses the Pomlabs profile actor with `APIFY_TOKEN`.
 - Optional RapidAPI access uses IG User API with `RAPIDAPI_KEY` and `RAPIDAPI_HOST=ig-user-api.p.rapidapi.com`.
@@ -55,7 +75,9 @@ Activity, gained and lost pages export filtered CSV with canonical provenance an
 python scripts/scheduled_check.py
 ```
 
-The GitHub Actions workflow runs daily at 06:00 UTC and supports manual dispatch. Set `INSTA_LIVE_ACCOUNTS` to comma-separated handles in repository Actions variables. Optionally set `INSTA_LIVE_PROVIDER` to `apify` or `rapidapi` and `INSTA_LIVE_LISTS=true`. The default is `public_page`. Store API and alert credentials in Actions secrets.
+The GitHub Actions workflow runs daily at 06:00 UTC and supports manual dispatch. Set `INSTA_LIVE_ACCOUNTS` to comma-separated handles in repository Actions variables. Set `INSTA_LIVE_PROVIDER` to `apify`, `meta` or `rapidapi` and add the corresponding credentials to Actions secrets separately. Optionally set `INSTA_LIVE_LISTS=true` for supported providers. The default is `public_page`.
+
+The daily checkbox registers a monitor in the app's local database. GitHub Actions uses its own database and does not update Streamlit Cloud history. For a shared history, run the scheduler against the same persistent SQLite file as the app on a host you control. Streamlit Cloud local storage can be reset on reboot.
 
 Actions uses a separate SQLite database restored from the Actions cache. Cache eviction can reset history and pull requests may access caches. Use only non-sensitive data and keep independent backups. Missing alert credentials produce dry-run records. Scheduled workflows run on the default branch and may be delayed.
 

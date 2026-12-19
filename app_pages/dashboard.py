@@ -10,7 +10,7 @@ import streamlit as st
 from src.config import SOURCE_BADGE_COLORS, SOURCE_LABELS
 from src.db import repositories as repo
 from src.services.ingestion import seed_demo_data
-from src.services.live_monitor import latest_observation
+from src.services.live_monitor import latest_observation, observed_accounts
 from src.ui.live_panel import live_panel
 from src.utils.charts import (
     PLOTLY_AVAILABLE,
@@ -26,6 +26,21 @@ CHANGE_DISPLAY: dict[str, str] = {
 }
 
 live_panel("dashboard")
+live_rows = []
+for username in observed_accounts():
+    observation = latest_observation(username)
+    if observation:
+        profile = observation["profile"]
+        live_rows.append({"Username": f"@{username}", "Profile": f"https://www.instagram.com/{username}/",
+                          "Followers": profile.get("followers"), "Following": profile.get("following"),
+                          "Posts": profile.get("posts"), "Source": profile.get("provider") or observation["source_type"],
+                          "Observed (UTC)": observation["observed_at"]})
+if live_rows:
+    st.subheader("Live profile observations")
+    st.caption("Counts from the latest successful fetch. Relationship events require complete username lists.")
+    st.dataframe(pd.DataFrame(live_rows), hide_index=True, width="stretch",
+                 column_config={"Profile": st.column_config.LinkColumn(display_text="Open profile")},
+                 alt="Latest fetched public profile counts and sources")
 accounts = repo.list_accounts()
 
 if not accounts:

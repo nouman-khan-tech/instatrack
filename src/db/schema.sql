@@ -141,6 +141,6 @@ CREATE TABLE IF NOT EXISTS profile_observations (
 
 CREATE TABLE IF NOT EXISTS live_monitors (
     account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL CHECK (provider IN ('public_page', 'apify', 'rapidapi')),
+    provider TEXT NOT NULL CHECK (provider IN ('public_page', 'apify', 'rapidapi', 'meta')),
     fetch_lists INTEGER NOT NULL DEFAULT 0 CHECK (fetch_lists IN (0, 1))
 );

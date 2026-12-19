@@ -18,7 +18,7 @@ from typing import Any
 
 from src.config import EXPECTED_TABLES, SCHEMA_PATH, get_settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _transaction: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar("sqlite_transaction", default=None)
 
 
@@ -132,11 +132,12 @@ def init_db(db_path: Path | None = None, schema_path: Path = SCHEMA_PATH) -> Pat
             return resolved
         conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
-        for table in ("snapshots", "changes"):
+        for table in ("snapshots", "changes", "live_monitors"):
             row = conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
             ).fetchone()
-            if row and "live_public" not in row["sql"]:
+            marker = "'meta'" if table == "live_monitors" else "live_public"
+            if row and marker not in row["sql"]:
                 match = re.search(
                     rf"CREATE TABLE IF NOT EXISTS {table} [(].*?[)];", schema_sql, re.S
                 )

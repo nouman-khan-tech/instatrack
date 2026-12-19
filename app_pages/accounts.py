@@ -15,6 +15,7 @@ from src.services.ingestion import (
     recompute_all_diffs_for_account,
     seed_demo_data,
 )
+from src.services.live_monitor import latest_observation
 from src.ui.live_panel import live_panel
 
 live_panel("accounts")
@@ -111,6 +112,10 @@ with st.container(border=True):
             latest = repo.get_latest_snapshot(acct_id)
             snap_count = len(repo.list_snapshots(account_id=acct_id))
             latest_source = str(latest["source_type"]) if latest else None
+            observation = latest_observation(str(acct["username"]))
+            live = observation["profile"] if observation else None
+            use_live = bool(observation and (not latest or observation["observation_date"] >= latest["snapshot_date"]))
+            display_source = (observation["source_type"] if use_live and observation else latest_source)
             summary_rows.append(
                 {
                     "Username": f"@{acct['username']}",
@@ -118,11 +123,9 @@ with st.container(border=True):
                     "Display name": acct["display_name"] or "—",
                     "Status": str(acct["status"]).capitalize(),
                     "Snapshots": snap_count,
-                    "Followers": int(latest["followers_count"]) if latest else 0,
-                    "Following": int(latest["following_count"]) if latest else 0,
-                    "Latest source": SOURCE_LABELS.get(latest_source, "No snapshots yet")
-                    if latest_source
-                    else "No snapshots yet",
+                    "Followers": live.get("followers") if use_live and live else int(latest["followers_count"]) if latest else None,
+                    "Following": live.get("following") if use_live and live else int(latest["following_count"]) if latest else None,
+                    "Latest source": SOURCE_LABELS.get(display_source, "No snapshots yet") if display_source else "No snapshots yet",
                     "Last checked (UTC)": acct["last_checked_at"] or "Never",
                 }
             )

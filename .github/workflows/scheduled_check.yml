@@ -48,6 +48,9 @@ jobs:
           INSTA_LIVE_PROVIDER: ${{ vars.INSTA_LIVE_PROVIDER }}
           INSTA_LIVE_LISTS: ${{ vars.INSTA_LIVE_LISTS }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_IG_USER_ID: ${{ secrets.META_IG_USER_ID }}
+          META_GRAPH_VERSION: ${{ vars.META_GRAPH_VERSION }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           RAPIDAPI_HOST: ${{ secrets.RAPIDAPI_HOST }}
           INSTA_SMTP_HOST: ${{ secrets.INSTA_SMTP_HOST }}
