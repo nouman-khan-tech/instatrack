@@ -1,110 +1,253 @@
-"""Dashboard page — Part 2 foundation status and database diagnostics.
-
-Full KPI cards, Plotly trend charts, and recent activity feed will be added in Part 6.
-"""
+"""Dashboard page — KPI cards, Plotly trends, net change chart, and recent activity."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
-from src.config import SOURCE_LABELS, get_settings
-from src.db.database import get_health_summary
-
-settings = get_settings()
-health = get_health_summary()
-active_source = st.session_state.get("active_source_type", settings.default_source_type)
-
-st.info(
-    "Part 2 is complete: Instagram URL/username validators, batch normalizers, and the full "
-    "parameterized SQLite repository CRUD layer are ready and tested. No real account data has been collected.",
-    title="Build status — Part 2 complete",
-    icon=":material/check_circle:",
+from src.config import SOURCE_BADGE_COLORS, SOURCE_LABELS
+from src.db import repositories as repo
+from src.services.ingestion import seed_demo_data
+from src.services.live_monitor import latest_observation
+from src.ui.live_panel import live_panel
+from src.utils.charts import (
+    PLOTLY_AVAILABLE,
+    build_net_change_figure,
+    build_trend_figure,
 )
 
-with st.container(horizontal=True):
-    st.metric(
-        "Database engine",
-        health["backend"].upper(),
-        border=True,
-        help="Local SQLite database with PostgreSQL-compatible schema design.",
+CHANGE_DISPLAY: dict[str, str] = {
+    "new_follower": "New follower",
+    "lost_follower": "Lost follower",
+    "new_following": "New following",
+    "unfollowed": "Unfollowed",
+}
+
+live_panel("dashboard")
+accounts = repo.list_accounts()
+
+if not accounts:
+    st.info(
+        "No snapshots are stored yet. Add a public profile and import a CSV/JSON export on "
+        "**Monitored accounts**, or generate clearly labeled illustrative demo data below.",
+        title="Ready to monitor",
+        icon=":material/info:",
     )
-    st.metric(
-        "Schema tables",
-        f"{health['tables_present']} / {health['tables_expected']}",
-        border=True,
-        help="All 7 core tables created idempotently with UNIQUE constraints and indexes.",
+    col_a, col_b = st.columns([2, 3], vertical_alignment="center")
+    with col_a:
+        if st.button(
+            "Load 12-day illustrative demo",
+            icon=":material/science:",
+            type="primary",
+            width="stretch",
+            key="dashboard_seed_demo_btn",
+        ):
+            seed_demo_data(account_input="@instatrack_demo", days=12)
+            st.session_state.active_source_type = "demo_simulation"
+            st.rerun()
+    with col_b:
+        st.caption(
+            "Demo mode creates synthetic follower/following snapshots clearly tagged as "
+            "**Demo / illustrative data** — nothing is fetched from Instagram."
+        )
+    st.stop()
+
+# Account filter toolbar.
+acct_options: dict[str, int | None] = {"All monitored accounts": None}
+for acct in accounts:
+    acct_options[f"@{acct['username']}"] = int(acct["id"])
+
+toolbar_left, toolbar_right = st.columns([2, 3], vertical_alignment="bottom")
+with toolbar_left:
+    selected_label = st.selectbox(
+        "Account scope",
+        options=list(acct_options.keys()),
+        key="dashboard_account_scope",
     )
-    st.metric(
-        "Tracked accounts",
-        health["table_counts"]["accounts"],
-        border=True,
-        help="Public Instagram accounts currently registered in the accounts table.",
-    )
-    st.metric(
-        "Stored snapshots",
-        health["table_counts"]["snapshots"],
-        border=True,
-        help="Historical follower/following snapshot headers stored locally.",
-    )
-    st.metric(
-        "Detected changes",
-        health["table_counts"]["changes"],
-        border=True,
-        help="Idempotent diff events distinguishing snapshot date, detected_at, and actual_event_time.",
+selected_account_id = acct_options[selected_label]
+
+# Determine honest data-source provenance and last successful check timestamp.
+latest_source = repo.get_latest_source_type(account_id=selected_account_id)
+if not latest_source:
+    selected_username = selected_label[1:] if selected_label.startswith("@") else None
+    observation = latest_observation(selected_username)
+    latest_source = observation["source_type"] if observation else None
+if selected_account_id is not None:
+    acct_obj = repo.get_account_by_id(selected_account_id)
+    last_checked = acct_obj["last_checked_at"] if acct_obj else None
+else:
+    checked_times = [str(a["last_checked_at"]) for a in accounts if a.get("last_checked_at")]
+    last_checked = max(checked_times) if checked_times else None
+
+with toolbar_right:
+    with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="right"):
+        if latest_source:
+            st.badge(
+                f"Source: {SOURCE_LABELS.get(latest_source, latest_source)}",
+                color=SOURCE_BADGE_COLORS.get(latest_source, "gray"),
+                icon=":material/science:" if latest_source == "demo_simulation" else ":material/verified_user:",
+            )
+        else:
+            st.badge("No snapshots yet", color="gray", icon=":material/info:")
+        st.caption(f"Last check (UTC): {last_checked or 'Never'}")
+
+if latest_source == "demo_simulation":
+    st.warning(
+        "Displaying **demo / illustrative data** generated locally for exploration. "
+        "These numbers are NOT retrieved from Instagram.",
+        icon=":material/science:",
     )
 
-col_left, col_right = st.columns([3, 2])
+# Load snapshot history & aggregate daily counts cleanly.
+snapshots = repo.list_snapshots(account_id=selected_account_id, ascending=True)
+changes = repo.list_changes(account_id=selected_account_id, limit=500)
+change_counts = repo.get_change_counts(account_id=selected_account_id)
 
-with col_left:
+if snapshots:
+    raw_snaps_df = pd.DataFrame(snapshots)
+    daily_snaps = (
+        raw_snaps_df.groupby("snapshot_date", as_index=False)[["followers_count", "following_count"]]
+        .sum()
+        .sort_values("snapshot_date")
+    )
+    latest_followers = int(daily_snaps["followers_count"].iloc[-1])
+    latest_following = int(daily_snaps["following_count"].iloc[-1])
+    followers_spark = daily_snaps["followers_count"].tolist()
+    following_spark = daily_snaps["following_count"].tolist()
+    if len(daily_snaps) >= 2:
+        followers_delta = latest_followers - int(daily_snaps["followers_count"].iloc[-2])
+        following_delta = latest_following - int(daily_snaps["following_count"].iloc[-2])
+    else:
+        followers_delta = 0
+        following_delta = 0
+else:
+    daily_snaps = pd.DataFrame(columns=["snapshot_date", "followers_count", "following_count"])
+    latest_followers = 0
+    latest_following = 0
+    followers_spark = None
+    following_spark = None
+    followers_delta = 0
+    following_delta = 0
+
+# Six requested KPI cards laid out in a uniform 3x2 grid.
+with st.grid(3, gap="medium"):
+    st.metric(
+        "Followers",
+        f"{latest_followers:,}" if snapshots else "Unavailable",
+        followers_delta if snapshots else None,
+        delta_description="vs. previous snapshot",
+        border=True,
+        chart_data=followers_spark,
+        chart_type="area",
+        height="stretch",
+        help="Total follower usernames recorded in the latest snapshot for the selected scope.",
+    )
+    st.metric(
+        "Following",
+        f"{latest_following:,}" if snapshots else "Unavailable",
+        following_delta if snapshots else None,
+        delta_description="vs. previous snapshot",
+        border=True,
+        chart_data=following_spark,
+        chart_type="area",
+        height="stretch",
+        help="Total following usernames recorded in the latest snapshot for the selected scope.",
+    )
+    st.metric(
+        "New following",
+        f"{change_counts['new_following']:,}",
+        border=True,
+        height="stretch",
+        help="Accounts newly added to the following list across stored snapshot intervals.",
+    )
+    st.metric(
+        "New followers",
+        f"{change_counts['new_follower']:,}",
+        border=True,
+        height="stretch",
+        help="Followers gained across stored snapshot intervals.",
+    )
+    st.metric(
+        "Unfollowed",
+        f"{change_counts['unfollowed']:,}",
+        border=True,
+        height="stretch",
+        help="Accounts removed from the following list across stored snapshot intervals.",
+    )
+    st.metric(
+        "Lost followers",
+        f"{change_counts['lost_follower']:,}",
+        border=True,
+        height="stretch",
+        help="Followers no longer present across stored snapshot intervals.",
+    )
+
+# Interactive Plotly charts row.
+chart_left, chart_right = st.columns(2)
+
+with chart_left:
     with st.container(border=True):
-        st.subheader("Database table diagnostics", icon=":material/database:")
-        table_rows = [
-            {"Table": name, "Rows": count}
-            for name, count in health["table_counts"].items()
+        st.subheader("Follower & following trends", icon=":material/monitoring:")
+        if daily_snaps.empty:
+            st.caption("Import at least one snapshot to plot historical trends.")
+        elif not PLOTLY_AVAILABLE:
+            st.warning(
+                "Plotly is not installed locally. Run `pip install -r requirements.txt` to enable interactive Plotly charts."
+            )
+            st.line_chart(
+                daily_snaps.set_index("snapshot_date")[["followers_count", "following_count"]],
+                alt="Historical follower and following counts by snapshot date",
+            )
+        else:
+            trend_fig = build_trend_figure(daily_snaps)
+            st.plotly_chart(
+                trend_fig,
+                width="stretch",
+                alt="Historical line chart of followers and following counts across snapshot dates",
+            )
+
+with chart_right:
+    with st.container(border=True):
+        st.subheader("Daily net change", icon=":material/table_view:")
+        if not changes:
+            st.caption("Import two or more snapshots on different dates to compute daily net changes.")
+        elif not PLOTLY_AVAILABLE:
+            st.warning(
+                "Plotly is not installed locally. Run `pip install -r requirements.txt` to enable interactive Plotly charts."
+            )
+        else:
+            changes_df = pd.DataFrame(changes)
+            net_fig = build_net_change_figure(changes_df)
+            st.plotly_chart(
+                net_fig,
+                width="stretch",
+                alt="Grouped bar chart showing daily net follower and net following changes",
+            )
+
+# Recent detected changes feed.
+with st.container(border=True):
+    st.subheader("Recent activity", icon=":material/history:")
+    if not changes:
+        st.caption(
+            "No changes recorded yet. Comparing a second snapshot against an earlier baseline will populate this feed."
+        )
+    else:
+        recent_rows = [
+            {
+                "Snapshot date": c["current_snapshot_date"],
+                "Previous date": c["previous_snapshot_date"],
+                "Account": f"@{c['account_username']}",
+                "Event": CHANGE_DISPLAY.get(str(c["change_type"]), c["change_type"]),
+                "Username": f"@{c['username']}",
+                "Actual event time": c["actual_event_time"] or "Unknown (snapshot diff)",
+                "Detected at (UTC)": c["detected_at"],
+                "Source": SOURCE_LABELS.get(str(c["source_type"]), c["source_type"]),
+            }
+            for c in changes[:25]
         ]
         st.dataframe(
-            pd.DataFrame(table_rows),
+            pd.DataFrame(recent_rows),
             hide_index=True,
             width="stretch",
-            alt="Row counts for the seven InstaTrack SQLite database tables",
+            alt="Most recent 25 follower and following change events with snapshot dates and provenance",
         )
-        st.caption(
-            f"Database file: `{health['db_path']}` · "
-            f"Size: {health['db_size_bytes']:,} bytes · "
-            f"Last checked: {health['checked_at']}"
-        )
-
-with col_right:
-    with st.container(border=True):
-        st.subheader("Data source & compliance", icon=":material/verified_user:")
-        st.markdown(f"**Active mode:** {SOURCE_LABELS.get(active_source, active_source)}")
-        st.markdown(
-            "- **No unauthorized scraping:** zero login-wall bypasses, private APIs, or proxy rotation.\n"
-            "- **No credential storage:** never asks for or stores Instagram passwords or cookies.\n"
-            "- **Honest timestamps:** separates `snapshot_date`, `detected_at`, and optional `actual_event_time`.\n"
-            "- **Pluggable collectors:** CSV/JSON import, authorized export interface, and illustrative demo generator."
-        )
-
-with st.container(border=True):
-    st.subheader("10-part implementation roadmap", icon=":material/table_view:")
-    roadmap = pd.DataFrame(
-        [
-            {"Part": "Part 1", "Scope": "Folder structure, dark theme, SQLite schema, DB bootstrap, multipage shell", "Status": "Done"},
-            {"Part": "Part 2", "Scope": "URL/username validation & normalization + full DB repository CRUD layer", "Status": "Done"},
-            {"Part": "Part 3", "Scope": "Pluggable Collector Interface (CSV/JSON, authorized export adapter, demo generator)", "Status": "Planned"},
-            {"Part": "Part 4", "Scope": "Idempotent change detection engine & snapshot ingestion service", "Status": "Planned"},
-            {"Part": "Part 5", "Scope": "Monitored accounts page (add, validate, remove, per-account history)", "Status": "Planned"},
-            {"Part": "Part 6", "Scope": "Full Dashboard KPIs, Plotly trend/net-change charts & recent activity", "Status": "Planned"},
-            {"Part": "Part 7", "Scope": "New followers/following & lost followers/unfollowed tables + CSV export", "Status": "Planned"},
-            {"Part": "Part 8", "Scope": "Activity history timeline, username search & date range filter", "Status": "Planned"},
-            {"Part": "Part 9", "Scope": "Email & Telegram notifications with automatic dry-run mode", "Status": "Planned"},
-            {"Part": "Part 10", "Scope": "Settings, backups, GitHub Actions scheduler, tests & cloud deployment polish", "Status": "Planned"},
-        ]
-    )
-    st.dataframe(
-        roadmap,
-        hide_index=True,
-        width="stretch",
-        alt="Ten-part sequential build roadmap for InstaTrack showing Parts 1 and 2 complete",
-    )

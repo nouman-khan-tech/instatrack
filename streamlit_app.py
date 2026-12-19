@@ -5,7 +5,9 @@ from __future__ import annotations
 import streamlit as st
 
 from src.config import SOURCE_BADGE_COLORS, SOURCE_LABELS, get_settings
+from src.db import repositories as repo
 from src.db.database import get_health_summary, init_db
+from src.services.live_monitor import latest_observation
 
 st.set_page_config(
     page_icon=":material/monitoring:",
@@ -84,7 +86,11 @@ selected_page = st.navigation(
     position="sidebar",
 )
 
-active_source = st.session_state.active_source_type
+latest_db_source = repo.get_latest_source_type()
+if not latest_db_source:
+    observation = latest_observation()
+    latest_db_source = observation["source_type"] if observation else None
+active_source = latest_db_source or st.session_state.active_source_type
 source_label = SOURCE_LABELS.get(active_source, active_source)
 source_color = SOURCE_BADGE_COLORS.get(active_source, "gray")
 
@@ -118,8 +124,8 @@ with st.container(horizontal=True, vertical_alignment="center"):
 # Persistent compliance & data-provenance notice.
 st.caption(
     "Compliance notice: Instagram's official APIs do not expose complete follower/following username "
-    "lists for arbitrary public accounts. InstaTrack only ingests user-provided CSV/JSON snapshots, "
-    "authorized exports, or clearly labeled illustrative demo data."
+    "lists for arbitrary public accounts. Public-page and third-party observations are labeled. "
+    "Relationship changes require complete lists from an API or manual import. Demo data is illustrative."
 )
 
 selected_page.run()

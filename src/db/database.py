@@ -7,6 +7,8 @@ swapping the connection/placeholder adapter while reusing the same schema semant
 from __future__ import annotations
 
 import sqlite3
+import tempfile
+import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -39,6 +41,21 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def backup_bytes(db_path: Path | None = None) -> bytes:
+    """Create a consistent SQLite backup, including committed WAL contents."""
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "backup.db"
+        source = connect(db_path)
+        destination = sqlite3.connect(target)
+        try:
+            source.backup(destination)
+            destination.execute("PRAGMA journal_mode = DELETE")
+        finally:
+            destination.close()
+            source.close()
+        return target.read_bytes()
+
+
 @contextmanager
 def db_session(db_path: Path | None = None) -> Generator[sqlite3.Connection, None, None]:
     """Yield a transactional SQLite connection that commits cleanly or rolls back."""
@@ -60,6 +77,37 @@ def init_db(db_path: Path | None = None, schema_path: Path = SCHEMA_PATH) -> Pat
 
     resolved = get_db_path(db_path)
     schema_sql = schema_path.read_text(encoding="utf-8")
+
+    # Older databases restrict source_type with CHECK constraints. Rebuild only
+    # those two tables, preserving rows and IDs. The schema recreates indexes.
+    conn = connect(resolved)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
+        for table in ("snapshots", "changes"):
+            row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()
+            if row and "live_public" not in row["sql"]:
+                match = re.search(
+                    rf"CREATE TABLE IF NOT EXISTS {table} [(].*?[)];", schema_sql, re.S
+                )
+                if not match:
+                    raise RuntimeError(f"Missing migration definition for {table}")
+                definition = match.group().replace(f"IF NOT EXISTS {table}", f"{table}_new", 1)
+                conn.execute(definition)
+                conn.execute(f"INSERT INTO {table}_new SELECT * FROM {table}")
+                conn.execute(f"DROP TABLE {table}")
+                conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(monitoring_logs)")}
+        if columns and "source_type" not in columns:
+            conn.execute("ALTER TABLE monitoring_logs ADD COLUMN source_type TEXT")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
     with db_session(resolved) as conn:
         conn.executescript(schema_sql)

@@ -393,6 +393,31 @@ def insert_changes_idempotent(
         return conn.total_changes - before
 
 
+def remove_stale_changes(
+    account_id: int,
+    records: Sequence[dict[str, Any]],
+    db_path: Path | None = None,
+) -> int:
+    """Remove events invalidated by a corrected or backdated snapshot."""
+    keys = {
+        (r["change_type"], r["username"], r["previous_snapshot_date"], r["current_snapshot_date"])
+        for r in records
+    }
+    with db_session(db_path) as conn:
+        rows = conn.execute(
+            """SELECT id, change_type, username, previous_snapshot_date, current_snapshot_date
+               FROM changes WHERE account_id = ?""",
+            (account_id,),
+        ).fetchall()
+        stale = [
+            (row["id"],) for row in rows
+            if (row["change_type"], row["username"], row["previous_snapshot_date"],
+                row["current_snapshot_date"]) not in keys
+        ]
+        conn.executemany("DELETE FROM changes WHERE id = ?", stale)
+    return len(stale)
+
+
 def list_changes(
     account_id: int | None = None,
     change_types: Sequence[str] | None = None,
@@ -500,6 +525,7 @@ def log_event(
     account_id: int | None = None,
     run_time: str | None = None,
     db_path: Path | None = None,
+    source_type: str | None = None,
 ) -> dict[str, Any]:
     """Insert an operational monitoring log entry."""
     if status not in ALLOWED_LOG_STATUSES:
@@ -512,10 +538,10 @@ def log_event(
     with db_session(db_path) as conn:
         cursor = conn.execute(
             """
-            INSERT INTO monitoring_logs (account_id, run_time, status, message, rows_processed)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO monitoring_logs (account_id, run_time, status, message, rows_processed, source_type)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (account_id, ts, status, message, int(rows_processed)),
+            (account_id, ts, status, message, int(rows_processed), source_type),
         )
         row = conn.execute(
             "SELECT * FROM monitoring_logs WHERE id = ?",
@@ -609,6 +635,19 @@ def list_notifications(
     with db_session(db_path) as conn:
         rows = conn.execute(query, params).fetchall()
     return [dict(r) for r in rows]
+
+
+def find_notification(message: str, channel: str, account_id: int | None,
+                      db_path: Path | None = None) -> dict[str, Any] | None:
+    """Find a previously recorded alert for the same scope and delivery channel."""
+    init_db(db_path)
+    with db_session(db_path) as conn:
+        row = conn.execute(
+            """SELECT * FROM notifications WHERE message = ? AND channel = ?
+               AND account_id IS ? ORDER BY id DESC LIMIT 1""",
+            (message, channel, account_id),
+        ).fetchone()
+    return _row_to_dict(row)
 
 
 def mark_notification_sent(

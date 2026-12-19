@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     followers_count INTEGER NOT NULL CHECK (followers_count >= 0),
     following_count INTEGER NOT NULL CHECK (following_count >= 0),
     source_type     TEXT NOT NULL
-                    CHECK (source_type IN ('manual_csv', 'manual_json', 'authorized_export', 'demo_simulation')),
+                    CHECK (source_type IN ('manual_csv', 'manual_json', 'authorized_export', 'demo_simulation', 'live_public', 'third_party_api')),
     notes           TEXT,
     created_at      TEXT NOT NULL,
     FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS changes (
     detected_at             TEXT NOT NULL,
     actual_event_time       TEXT,
     source_type             TEXT NOT NULL
-                            CHECK (source_type IN ('manual_csv', 'manual_json', 'authorized_export', 'demo_simulation')),
+                    CHECK (source_type IN ('manual_csv', 'manual_json', 'authorized_export', 'demo_simulation', 'live_public', 'third_party_api')),
     FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
     UNIQUE (account_id, change_type, username, previous_snapshot_date, current_snapshot_date)
 );
@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS monitoring_logs (
     status          TEXT NOT NULL
                     CHECK (status IN ('success', 'warning', 'error', 'skipped')),
     message         TEXT NOT NULL,
+    source_type     TEXT,
     rows_processed  INTEGER NOT NULL DEFAULT 0 CHECK (rows_processed >= 0),
     FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL
 );
@@ -127,3 +128,19 @@ CREATE INDEX IF NOT EXISTS idx_monitoring_logs_run_time
 
 CREATE INDEX IF NOT EXISTS idx_notifications_sent_status
     ON notifications (is_sent, channel);
+
+-- Public profile observations are independent of complete relationship snapshots.
+CREATE TABLE IF NOT EXISTS profile_observations (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    observation_date TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('live_public', 'third_party_api')),
+    observed_at TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    PRIMARY KEY (account_id, observation_date)
+);
+
+CREATE TABLE IF NOT EXISTS live_monitors (
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('public_page', 'apify', 'rapidapi')),
+    fetch_lists INTEGER NOT NULL DEFAULT 0 CHECK (fetch_lists IN (0, 1))
+);

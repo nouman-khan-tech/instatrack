@@ -1,0 +1,14 @@
+{
+  "snapshot_date": "2026-12-19",
+  "notes": "Sample manual JSON snapshot (replace with your own authorized export).",
+  "followers": [
+    "@alex_studio",
+    "maya.visuals",
+    "new_fan_2026"
+  ],
+  "following": [
+    "design_notes",
+    "minimal_craft",
+    "studio_labs"
+  ]
+}

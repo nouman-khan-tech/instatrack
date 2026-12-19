@@ -18,9 +18,13 @@ SOURCE_TYPES: tuple[str, ...] = (
     "manual_json",
     "authorized_export",
     "demo_simulation",
+    "live_public",
+    "third_party_api",
 )
 
 SOURCE_LABELS: dict[str, str] = {
+    "live_public": "Instagram public page",
+    "third_party_api": "Third-party API",
     "manual_csv": "Manual CSV import",
     "manual_json": "Manual JSON import",
     "authorized_export": "Authorized API / Meta export",
@@ -28,6 +32,8 @@ SOURCE_LABELS: dict[str, str] = {
 }
 
 SOURCE_BADGE_COLORS: dict[str, str] = {
+    "live_public": "blue",
+    "third_party_api": "violet",
     "manual_csv": "blue",
     "manual_json": "blue",
     "authorized_export": "green",
